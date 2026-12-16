@@ -10,18 +10,27 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+
     steps:
-      - uses: actions/setup-java@v4
+      - name: Setup Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Download game
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download source -R "$GITHUB_REPOSITORY" -p "*.zip"
-          unzip CityUnbound*.zip
+          mkdir -p game
+          unzip CityUnbound*.zip -d game
+          PROJECT_FILE=$(find "$PWD/game" -name project.godot -print -quit)
+          test -n "$PROJECT_FILE"
+          echo "PROJECT_DIR=$(dirname "$PROJECT_FILE")" >> "$GITHUB_ENV"
 
       - name: Install Godot
         run: |
@@ -30,16 +39,31 @@ jobs:
           wget "$BASE/Godot_v$V-stable_linux.x86_64.zip"
           unzip Godot_v$V-stable_linux.x86_64.zip
           sudo mv Godot_v$V-stable_linux.x86_64 /usr/local/bin/godot
+          chmod +x /usr/local/bin/godot
           wget "$BASE/Godot_v$V-stable_export_templates.tpz"
           unzip Godot_v$V-stable_export_templates.tpz
           mkdir -p ~/.local/share/godot/export_templates
           mv templates ~/.local/share/godot/export_templates/$V.stable
+          godot --version
 
       - name: Setup Android
         run: |
-          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
           mkdir -p ~/.android ~/.config/godot
-          keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug"
+
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair \
+              -keystore ~/.android/debug.keystore \
+              -storepass android \
+              -keypass android \
+              -alias androiddebugkey \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug"
+          fi
+
           cat > ~/.config/godot/editor_settings-4.7.tres <<EOF
           [gd_resource type="EditorSettings" format=3]
 
@@ -52,15 +76,28 @@ jobs:
           EOF
 
       - name: Import project
-        run: godot --headless --path CityUnbound --import
+        run: |
+          godot --headless --path "$PROJECT_DIR" --import
 
       - name: Export APK
         run: |
-          godot --headless --path CityUnbound --export-debug Android "$PWD/CityUnbound.apk"
-          test -s CityUnbound.apk
+          mkdir -p "$GITHUB_WORKSPACE/output"
+          godot --headless \
+            --path "$PROJECT_DIR" \
+            --export-debug Android \
+            "$GITHUB_WORKSPACE/output/CityUnbound.apk"
 
-      - uses: actions/upload-artifact@v4
+          test -s "$GITHUB_WORKSPACE/output/CityUnbound.apk"
+
+      - name: Verify APK
+        run: |
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify \
+            "$GITHUB_WORKSPACE/output/CityUnbound.apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
           name: CityUnbound-APK
-          path: CityUnbound.apk
+          path: output/CityUnbound.apk
           if-no-files-found: error
+          retention-days: 30
