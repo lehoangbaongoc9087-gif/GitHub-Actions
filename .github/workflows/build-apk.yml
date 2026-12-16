@@ -9,7 +9,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
       - name: Setup Java
@@ -18,16 +18,36 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configure Android SDK
+        run: |
+          SDK=/usr/local/lib/android/sdk
+          MANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+
+          test -x "$MANAGER"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+
+          "$MANAGER" --version
+
+          set +o pipefail
+          yes | "$MANAGER" --licenses
+          set -o pipefail
+
+          "$MANAGER" \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
 
       - name: Download game
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download source -R "$GITHUB_REPOSITORY" -p "*.zip"
+          gh release download source \
+            -R "$GITHUB_REPOSITORY" -p "*.zip"
+
           mkdir -p game
           unzip CityUnbound*.zip -d game
+
           PROJECT_FILE=$(find "$PWD/game" -name project.godot -print -quit)
           test -n "$PROJECT_FILE"
           echo "PROJECT_DIR=$(dirname "$PROJECT_FILE")" >> "$GITHUB_ENV"
@@ -36,20 +56,22 @@ jobs:
         run: |
           V=4.7.2
           BASE=https://github.com/godotengine/godot-builds/releases/download/$V-stable
+
           wget "$BASE/Godot_v$V-stable_linux.x86_64.zip"
           unzip Godot_v$V-stable_linux.x86_64.zip
-          sudo mv Godot_v$V-stable_linux.x86_64 /usr/local/bin/godot
-          chmod +x /usr/local/bin/godot
+
+          sudo install -m 755 Godot_v$V-stable_linux.x86_64 /usr/local/bin/godot
+
           wget "$BASE/Godot_v$V-stable_export_templates.tpz"
           unzip Godot_v$V-stable_export_templates.tpz
+
           mkdir -p ~/.local/share/godot/export_templates
           mv templates ~/.local/share/godot/export_templates/$V.stable
+
           godot --version
 
-      - name: Setup Android
+      - name: Configure Godot Android
         run: |
-          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
-
           mkdir -p ~/.android ~/.config/godot
 
           if [ ! -f ~/.android/debug.keystore ]; then
@@ -75,13 +97,14 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
 
-      - name: Import project
+      - name: Import game
         run: |
           godot --headless --path "$PROJECT_DIR" --import
 
-      - name: Export APK
+      - name: Build APK
         run: |
           mkdir -p "$GITHUB_WORKSPACE/output"
+
           godot --headless \
             --path "$PROJECT_DIR" \
             --export-debug Android \
