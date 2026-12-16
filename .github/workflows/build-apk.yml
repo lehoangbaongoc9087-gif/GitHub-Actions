@@ -1,0 +1,66 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Download game
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download source -R "$GITHUB_REPOSITORY" -p "*.zip"
+          unzip CityUnbound*.zip
+
+      - name: Install Godot
+        run: |
+          V=4.7.2
+          BASE=https://github.com/godotengine/godot-builds/releases/download/$V-stable
+          wget "$BASE/Godot_v$V-stable_linux.x86_64.zip"
+          unzip Godot_v$V-stable_linux.x86_64.zip
+          sudo mv Godot_v$V-stable_linux.x86_64 /usr/local/bin/godot
+          wget "$BASE/Godot_v$V-stable_export_templates.tpz"
+          unzip Godot_v$V-stable_export_templates.tpz
+          mkdir -p ~/.local/share/godot/export_templates
+          mv templates ~/.local/share/godot/export_templates/$V.stable
+
+      - name: Setup Android
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          mkdir -p ~/.android ~/.config/godot
+          keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug"
+          cat > ~/.config/godot/editor_settings-4.7.tres <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/debug_keystore = "$HOME/.android/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+
+      - name: Import project
+        run: godot --headless --path CityUnbound --import
+
+      - name: Export APK
+        run: |
+          godot --headless --path CityUnbound --export-debug Android "$PWD/CityUnbound.apk"
+          test -s CityUnbound.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CityUnbound-APK
+          path: CityUnbound.apk
+          if-no-files-found: error
