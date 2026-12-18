@@ -1,0 +1,45 @@
+name: Relay APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: CityUnbound-Android
+          run-id: 49759344789
+          repository: lehoangbaongoc9087-gif/GitHub-Actions
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: output
+
+      - name: Show
+        run: ls -lh output
+
+      - name: Upload temp.sh
+        continue-on-error: true
+        run: |
+          echo "=== TEMP.SH ==="
+          curl -fsSL --max-time 900 -F "file=@output/CityUnbound.apk" https://temp.sh/upload || echo "temp.sh failed"
+
+      - name: Upload litterbox
+        continue-on-error: true
+        run: |
+          echo "=== LITTERBOX ==="
+          curl -fsSL --max-time 900 -F "reqtype=fileupload" -F "time=72h" -F "fileToUpload=@output/CityUnbound.apk" https://litterbox.catbox.moe/resources/internals/api.php || echo "litterbox failed"
+
+      - name: Upload file.io
+        continue-on-error: true
+        run: |
+          echo "=== FILE.IO ==="
+          curl -fsSL --max-time 900 -F "file=@output/CityUnbound.apk" https://file.io || echo "file.io failed"
+
+      - name: Checksum
+        run: sha256sum output/CityUnbound.apk
