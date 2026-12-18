@@ -1,0 +1,30 @@
+name: Publish APK release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: CityUnbound-Android
+          run-id: 49759344789
+          repository: lehoangbaongoc9087-gif/GitHub-Actions
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: output
+
+      - name: Publish APK to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ls -lh output
+          sha256sum output/CityUnbound.apk
+          gh release view apk-build --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create apk-build --repo "$GITHUB_REPOSITORY" --title "CityUnbound APK" --notes "Debug-signed arm64 APK built from CityUnbound 0.2.3 source."
+          gh release upload apk-build output/CityUnbound.apk --repo "$GITHUB_REPOSITORY" --clobber
